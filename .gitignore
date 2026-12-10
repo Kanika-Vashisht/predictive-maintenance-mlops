@@ -29,3 +29,14 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+# Training outputs (models go to S3, not git)
+models/
+mlruns/
+mlflow.db
+reports/
+
+# Terraform
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars

@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from predictive-maintenance-mlops!")
+"""Remaining useful life prediction for NASA C-MAPSS turbofan engines."""
