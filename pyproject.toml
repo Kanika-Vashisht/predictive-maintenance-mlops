@@ -8,13 +8,21 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "boto3>=1.44.13",
+    "fastapi>=0.139,<0.155",
+    "joblib>=1.6.0",
     "numpy>=2.5.5",
     "pandas>=3.1.1",
+    "pydantic>=2.14.4",
     "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "uvicorn[standard]>=0.55.0",
+    "xgboost-cpu>=3.4",
 ]
 
 [project.scripts]
-predictive-maintenance-mlops = "predictive_maintenance_mlops:main"
+rul-train = "predictive_maintenance_mlops.train:main"
+rul-drift = "predictive_maintenance_mlops.monitoring:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
@@ -22,11 +30,24 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+notebooks = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "nbconvert>=7.17.2",
+]
+train = [
+    "mlflow>=3.18.0",
+    "prefect>=3.8.8",
+]
 
+[tool.uv]
+# Installed locally by `uv sync`. Docker and CI pick only what they need.
+default-groups = ["dev", "train", "notebooks"]
 
 [tool.ruff]
 line-length = 88
