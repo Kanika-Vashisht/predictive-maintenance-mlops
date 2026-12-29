@@ -1,0 +1,32 @@
+# Local stack: the prediction API plus an MLflow server for experiment tracking.
+#
+#   docker compose up --build
+#   API:    http://localhost:8000/docs
+#   MLflow: http://localhost:5000
+#
+# Train against the MLflow server from your machine with:
+#   MLFLOW_TRACKING_URI=http://localhost:5000 uv run rul-train
+
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      # model.joblib + metadata.json produced by `uv run rul-train`
+      - ./models:/app/models:ro
+    restart: unless-stopped
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+
+volumes:
+  mlflow-data:

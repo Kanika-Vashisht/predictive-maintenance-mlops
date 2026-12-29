@@ -1,0 +1,14 @@
+.venv
+.git
+.github
+data
+models
+mlruns
+mlflow.db
+reports
+notebooks
+infra
+tests
+**/__pycache__
+.ruff_cache
+.pytest_cache
