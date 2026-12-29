@@ -1,5 +1,7 @@
 # Predictive Maintenance MLOps
 
+[![CI](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml)
+
 Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served through a FastAPI service that runs in Docker.
 
 ## Problem
@@ -89,7 +91,7 @@ The Docker image does not contain the model. The container reads it from the mou
 
 ## Tests
 
-The tests run on small synthetic files in the same format as the real ones, so they don't need the dataset.
+The tests run on small synthetic files in the same format as the real ones, so they don't need the dataset. GitHub Actions runs the linter and the tests on every pull request, then builds the Docker image and checks that the API starts.
 
 ## Limitations
 
