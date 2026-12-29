@@ -1,6 +1,6 @@
 # Predictive Maintenance MLOps
 
-Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. The best model so far is XGBoost, with a test RMSE of 16.7 cycles on NASA's FD001 dataset.
+Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served through a FastAPI service that runs in Docker.
 
 ## Problem
 
@@ -56,11 +56,36 @@ uv run rul-train
 uv run pytest
 ```
 
-`rul-train` compares the three models, logs every run to MLflow and saves the best one to `models/`. To look at the runs:
+`rul-train` compares the three models, logs every run to MLflow and saves the best one to `models/`. After that, start the API and an MLflow server with Docker:
 
 ```bash
-uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
+docker compose up --build
 ```
+
+The API docs are at http://localhost:8000/docs and MLflow is at http://localhost:5000. To log training runs to that server, set `MLFLOW_TRACKING_URI=http://localhost:5000` before running `rul-train`.
+
+## API
+
+`POST /predict` takes the sensor history of one engine and returns the predicted RUL at its last cycle. The page at http://localhost:8000/docs has two example requests you can edit and send. To send the full history of test engine 34 from Python:
+
+```python
+import httpx
+
+from predictive_maintenance_mlops.config import USED_SENSORS
+from predictive_maintenance_mlops.data import load_cmapss
+
+engine = load_cmapss("FD001", "test").query("unit == 34")
+readings = [
+    {"cycle": row["cycle"], "sensors": {s: row[s] for s in USED_SENSORS}}
+    for row in engine.to_dict("records")
+]
+response = httpx.post("http://localhost:8000/predict", json={"readings": readings})
+print(response.json())
+```
+
+The prediction is about 6 cycles, and the true value is 7. Requests with missing sensors, duplicate cycles or implausible values get a 422 error that says what is wrong. The allowed range for each sensor comes from the training data and is saved with the model, so a dead sensor that sends zeros is refused instead of scored. `GET /health` shows whether a model is loaded, and `GET /model` returns its version and test scores.
+
+The Docker image does not contain the model. The container reads it from the mounted `models/` folder, or downloads it from S3 if `MODEL_S3_URI` is set.
 
 ## Tests
 
@@ -70,3 +95,4 @@ The tests run on small synthetic files in the same format as the real ones, so t
 
 - Only FD001 is covered. The other subsets have more operating conditions or fault modes, and would need normalisation per condition.
 - With 100 test engines, a difference of 1 or 2 RMSE between models doesn't say much.
+- The API has no authentication.

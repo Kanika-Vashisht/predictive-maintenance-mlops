@@ -86,6 +86,20 @@ def prepare(subset: str, data_dir: Path):
     return train, test
 
 
+def sensor_limits(train: pd.DataFrame, margin: float = 0.5) -> dict[str, list[float]]:
+    """Plausible range per sensor: training min/max plus half that range each side.
+
+    Saved with the model so the API can refuse readings the model never saw
+    anything like, such as a dead sensor that sends zeros.
+    """
+    low, high = train[config.USED_SENSORS].min(), train[config.USED_SENSORS].max()
+    pad = margin * (high - low)
+    return {
+        s: [float(low[s] - pad[s]), float(high[s] + pad[s])]
+        for s in config.USED_SENSORS
+    }
+
+
 def predict_clipped(model, X: pd.DataFrame) -> np.ndarray:
     return np.clip(model.predict(X), 0, config.RUL_CAP)
 
@@ -158,6 +172,7 @@ def run(
         "subset": subset,
         "features": best.features,
         "sensors": config.USED_SENSORS,
+        "sensor_limits": sensor_limits(train),
         "window": config.WINDOW,
         "rul_cap": config.RUL_CAP,
         "val_metrics": best_val,
