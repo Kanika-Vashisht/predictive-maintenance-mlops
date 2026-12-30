@@ -4,6 +4,8 @@
 
 Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served with FastAPI and Docker. A retraining pipeline checks new data for drift, and Terraform describes the AWS setup.
 
+The model is kept simple on purpose. Most of the work here is in what surrounds it: tracking, serving, testing, monitoring and deployment.
+
 ## Problem
 
 Replacing an engine part too early wastes money, and replacing it too late risks a failure. An estimate of the remaining useful life (RUL) lets maintenance follow the actual condition of the engine.
@@ -46,6 +48,21 @@ Scores on FD001. The test columns use one prediction per test engine, made at it
 XGBoost wins on validation RMSE, so it is trained again on all 100 training engines and saved. That final model has a test RMSE of 16.74, an MAE of 12.55 and a PHM08 score of 426.
 
 Published deep learning results on FD001 are roughly between 12 and 16 RMSE (about 16 for the LSTM in Zheng et al., 2017, and about 12.6 for the CNN in Li et al., 2018), so there is room to improve.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[C-MAPSS files] --> B[Features]
+    B --> C[Training]
+    C -- runs --> D[(MLflow)]
+    C -- best model --> E[(models/ or S3)]
+    E --> F[FastAPI in Docker]
+    G[Sensor readings] --> F --> H[Predicted RUL]
+    I[Prefect flow] --> J{Drift?}
+    J -- yes --> C
+    J -- no --> K[Keep current model]
+```
 
 ## How to run
 
@@ -138,6 +155,14 @@ aws ecs update-service --region eu-central-1 --cluster rul-turbofan --service ru
 
 The tests run on small synthetic files in the same format as the real ones, so they don't need the dataset. GitHub Actions runs the linter and the tests on every pull request, then builds the Docker image and checks that the API starts.
 
+## Design decisions
+
+- **XGBoost over an LSTM:** it comes close to published LSTM results, runs on a CPU and is easy to serve.
+- **Model outside the image:** a retrained model can go live without building a new image.
+- **Sensor names in the request:** the JSON gets longer, but a client can't send sensors in the wrong order without noticing.
+- **CPU-only XGBoost:** the standard Linux package installs about 200 MB of NVIDIA libraries. Switching to `xgboost-cpu` cut the image from 1.32 GB to 781 MB.
+- **One Fargate task without a load balancer:** this is enough for a demo and costs less. Production would need HTTPS, a load balancer and at least two tasks.
+
 ## Limitations
 
 - Only FD001 is covered. The other subsets have more operating conditions or fault modes, and would need normalisation per condition.
@@ -145,3 +170,10 @@ The tests run on small synthetic files in the same format as the real ones, so t
 - The API has no authentication.
 - The drift scenarios are simulated, because there is no live sensor feed.
 - The pipeline compares models on the C-MAPSS test set. With real data, each comparison should use newly labelled engines, otherwise the choice slowly overfits to the test set.
+
+## Next steps
+
+- Compare XGBoost with an LSTM or 1D CNN on sequence windows
+- Add FD002 to FD004 with normalisation per operating condition
+- Return a prediction interval along with the RUL
+- Deploy to ECS from GitHub Actions
