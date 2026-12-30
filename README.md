@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml)
 
-Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served with FastAPI and Docker, and a retraining pipeline checks new data for drift.
+Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served with FastAPI and Docker. A retraining pipeline checks new data for drift, and Terraform describes the AWS setup.
 
 ## Problem
 
@@ -111,6 +111,28 @@ uv run python -m predictive_maintenance_mlops.pipeline --serve   # every Monday
 ```
 
 Evidently is a common choice for drift reports, but version 0.7.23 fails with pandas 3. The checks here use scipy instead.
+
+## Deployment on AWS
+
+The Terraform files in `infra/terraform` describe the setup in Frankfurt (eu-central-1): an S3 bucket for the model, an ECR repository for the image, and one ECS Fargate task that runs the API. The task may only read from the model bucket. This setup has not been deployed yet.
+
+```bash
+cd infra/terraform
+terraform init
+terraform apply
+```
+
+Then push the Docker image to ECR and upload the model. `terraform output` prints the repository URL and the bucket name.
+
+```bash
+aws ecr get-login-password --region eu-central-1 | docker login --username AWS --password-stdin <ecr_repository_url>
+docker build -t <ecr_repository_url>:latest ../..
+docker push <ecr_repository_url>:latest
+aws s3 cp ../../models/ s3://<model_bucket>/fd001/latest/ --recursive
+aws ecs update-service --region eu-central-1 --cluster rul-turbofan --service rul-turbofan-api --force-new-deployment
+```
+
+`terraform destroy` removes everything again, so it doesn't keep costing money.
 
 ## Tests
 
