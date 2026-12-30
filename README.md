@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/Kanika-Vashisht/predictive-maintenance-mlops/actions/workflows/ci.yml)
 
-Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served through a FastAPI service that runs in Docker.
+Predicting how many cycles a turbofan engine has left before it fails, from its sensor readings. An XGBoost model (test RMSE 16.7 cycles on NASA's FD001 dataset) is served with FastAPI and Docker, and a retraining pipeline checks new data for drift.
 
 ## Problem
 
@@ -89,6 +89,29 @@ The prediction is about 6 cycles, and the true value is 7. Requests with missing
 
 The Docker image does not contain the model. The container reads it from the mounted `models/` folder, or downloads it from S3 if `MODEL_S3_URI` is set.
 
+## Drift and retraining
+
+A model trained on old data gets worse when new data looks different. `rul-drift` compares the sensors in two datasets with a Kolmogorov-Smirnov test and the population stability index (PSI). A sensor counts as drifted if its PSI is above 0.25 and the p-value is below 0.01. Both are needed because, with thousands of rows, the KS test alone flags differences too small to matter.
+
+```bash
+uv run rul-drift
+```
+
+| Scenario | Drifted sensors | Retraining recommended |
+|---|---:|---|
+| Unseen FD001 engines | 0 of 14 | no |
+| One sensor shifted by 2 standard deviations | 1 of 14 | no |
+| FD002, with six operating conditions | 14 of 14 | yes |
+
+Retraining is recommended once 30% of the sensors have drifted. The Prefect flow runs this check, trains again if needed, and replaces the saved model only if the new one has a lower test RMSE.
+
+```bash
+uv run python -m predictive_maintenance_mlops.pipeline           # once
+uv run python -m predictive_maintenance_mlops.pipeline --serve   # every Monday
+```
+
+Evidently is a common choice for drift reports, but version 0.7.23 fails with pandas 3. The checks here use scipy instead.
+
 ## Tests
 
 The tests run on small synthetic files in the same format as the real ones, so they don't need the dataset. GitHub Actions runs the linter and the tests on every pull request, then builds the Docker image and checks that the API starts.
@@ -98,3 +121,5 @@ The tests run on small synthetic files in the same format as the real ones, so t
 - Only FD001 is covered. The other subsets have more operating conditions or fault modes, and would need normalisation per condition.
 - With 100 test engines, a difference of 1 or 2 RMSE between models doesn't say much.
 - The API has no authentication.
+- The drift scenarios are simulated, because there is no live sensor feed.
+- The pipeline compares models on the C-MAPSS test set. With real data, each comparison should use newly labelled engines, otherwise the choice slowly overfits to the test set.
