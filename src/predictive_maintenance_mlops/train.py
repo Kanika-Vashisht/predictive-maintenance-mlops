@@ -25,7 +25,11 @@ from sklearn.preprocessing import StandardScaler
 from xgboost import XGBRegressor
 
 from predictive_maintenance_mlops import config
-from predictive_maintenance_mlops.data import load_cmapss, load_test_rul
+from predictive_maintenance_mlops.data import (
+    load_cmapss,
+    load_test_rul,
+    stack_engines,
+)
 from predictive_maintenance_mlops.features import (
     add_rul,
     build_features,
@@ -79,8 +83,11 @@ def candidates() -> list[Candidate]:
     ]
 
 
-def prepare(subset: str, data_dir: Path):
-    train = build_features(add_rul(load_cmapss(subset, "train", data_dir)))
+def prepare(subset: str, data_dir: Path, extra: pd.DataFrame | None = None):
+    raw = load_cmapss(subset, "train", data_dir)
+    if extra is not None:
+        raw = stack_engines([raw, extra])
+    train = build_features(add_rul(raw))
     test = last_cycle_per_unit(build_features(load_cmapss(subset, "test", data_dir)))
     test["rul"] = test["unit"].map(load_test_rul(subset, data_dir))
     return train, test
@@ -109,8 +116,11 @@ def run(
     data_dir: Path = config.DATA_DIR,
     models_dir: Path = config.MODELS_DIR,
     use_mlflow: bool = True,
+    extra: pd.DataFrame | None = None,
+    extra_subsets: tuple[str, ...] = (),
 ) -> dict:
-    train, test = prepare(subset, data_dir)
+    """Train on `subset`, plus the engines in `extra` when retraining."""
+    train, test = prepare(subset, data_dir, extra)
     fit_df, val_df = split_by_unit(train)
     # The official test labels are not capped, so we score against the real RUL
     # but clip predictions to the cap. That is the usual setup in papers on
@@ -120,6 +130,11 @@ def run(
     mlflow = None
     if use_mlflow:
         import mlflow  # only installed in the "train" group
+
+        # MLflow prints emoji with run links when it logs to a server. On Windows
+        # the console encoding (cp1252) can't print them and training crashes.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
         mlflow.set_tracking_uri(
             os.getenv(
@@ -153,6 +168,7 @@ def run(
                         "rul_cap": config.RUL_CAP,
                         "window": config.WINDOW,
                         "n_features": len(cand.features),
+                        "n_engines": train["unit"].nunique(),
                     }
                 )
                 mlflow.log_metrics({f"val_{k}": v for k, v in val_metrics.items()})
@@ -170,6 +186,7 @@ def run(
     metadata = {
         "model_name": best.name,
         "subset": subset,
+        "trained_on": [subset, *extra_subsets],
         "features": best.features,
         "sensors": config.USED_SENSORS,
         "sensor_limits": sensor_limits(train),
@@ -181,6 +198,14 @@ def run(
         "version": datetime.now(UTC).strftime("%Y%m%d%H%M%S"),
     }
     (models_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
+    if mlflow:
+        # The same two files the API loads, so any logged run can be served.
+        with mlflow.start_run(run_name=f"final-{best.name}"):
+            mlflow.log_params({**best.params, "trained_on": metadata["trained_on"]})
+            mlflow.log_metrics({f"test_{k}": v for k, v in final_test.items()})
+            for name in ("model.joblib", "metadata.json"):
+                mlflow.log_artifact(str(models_dir / name), "model")
+
     print(f"\nSaved {best.name} -> {models_dir / 'model.joblib'}")
     print(f"Test after refit: {json.dumps(final_test)}")
     return metadata
@@ -191,10 +216,6 @@ def main() -> None:
     parser.add_argument("--subset", default="FD001")
     parser.add_argument("--no-mlflow", action="store_true")
     args = parser.parse_args()
-    # MLflow prints emoji with run links when it logs to a server. On Windows
-    # the console encoding (cp1252) can't print them and training crashes.
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     run(subset=args.subset, use_mlflow=not args.no_mlflow)
 
 

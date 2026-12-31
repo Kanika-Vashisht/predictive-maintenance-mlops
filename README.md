@@ -59,7 +59,7 @@ flowchart LR
     C -- best model --> E[(models/ or S3)]
     E --> F[FastAPI in Docker]
     G[Sensor readings] --> F --> H[Predicted RUL]
-    I[Prefect flow] --> J{Drift?}
+    I[New engines] --> J{Drift?}
     J -- yes --> C
     J -- no --> K[Keep current model]
 ```
@@ -75,7 +75,7 @@ uv run rul-train
 uv run pytest
 ```
 
-`rul-train` compares the three models, logs every run to MLflow and saves the best one to `models/`. After that, start the API and an MLflow server with Docker:
+`rul-train` compares the three models, logs every run to MLflow and saves the best one to `models/`. The final model files are stored with their MLflow run as well, so an older model can be brought back. After that, start the API and an MLflow server with Docker:
 
 ```bash
 docker compose up --build
@@ -120,12 +120,26 @@ uv run rul-drift
 | One sensor shifted by 2 standard deviations | 1 of 14 | no |
 | FD002, with six operating conditions | 14 of 14 | yes |
 
-Retraining is recommended once 30% of the sensors have drifted. The Prefect flow runs this check, trains again if needed, and replaces the saved model only if the new one has a lower test RMSE.
+Retraining is recommended once 30% of the sensors have drifted.
+
+The Prefect flow does this for a batch of new engines. C-MAPSS has no live feed, so FD003, which adds a second fault type, plays the part of new engines arriving.
 
 ```bash
 uv run python -m predictive_maintenance_mlops.pipeline           # once
 uv run python -m predictive_maintenance_mlops.pipeline --serve   # every Monday
 ```
+
+1. The new engines are compared with the data the current model was trained on. Without enough drift, the flow stops here.
+2. A new model is trained on the old engines plus 80% of the new ones.
+3. Both models are scored on the other 20%, which neither has seen.
+4. The new model replaces the old one only if it is better there and at most 5% worse on the FD001 test set.
+
+| RMSE | Before retraining | After retraining |
+|---|---:|---:|
+| Unseen FD003 engines (every cycle) | 18.69 | 10.08 |
+| FD001 test engines (last cycle) | 16.74 | 16.06 |
+
+Running it again skips retraining, because the model has now learned from those engines.
 
 Evidently is a common choice for drift reports, but version 0.7.23 fails with pandas 3. The checks here use scipy instead.
 
@@ -165,15 +179,15 @@ The tests run on small synthetic files in the same format as the real ones, so t
 
 ## Limitations
 
-- Only FD001 is covered. The other subsets have more operating conditions or fault modes, and would need normalisation per condition.
+- The reported model is trained on FD001 only. The pipeline can add the other subsets, but FD002 and FD004 have six operating conditions and would need normalisation per condition.
 - With 100 test engines, a difference of 1 or 2 RMSE between models doesn't say much.
 - The API has no authentication.
-- The drift scenarios are simulated, because there is no live sensor feed.
-- The pipeline compares models on the C-MAPSS test set. With real data, each comparison should use newly labelled engines, otherwise the choice slowly overfits to the test set.
+- New data is simulated with other C-MAPSS subsets, because there is no live sensor feed.
+- Retraining needs engines that have run until failure, so in practice new training data would arrive slowly.
 
 ## Next steps
 
 - Compare XGBoost with an LSTM or 1D CNN on sequence windows
-- Add FD002 to FD004 with normalisation per operating condition
+- Normalise per operating condition, so FD002 and FD004 are handled properly
 - Return a prediction interval along with the RUL
 - Deploy to ECS from GitHub Actions

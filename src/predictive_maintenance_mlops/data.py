@@ -38,6 +38,16 @@ def load_cmapss(subset: str, split: str, data_dir: Path = DATA_DIR) -> pd.DataFr
     return df
 
 
+def stack_engines(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Join engines from several files. Every file numbers its engines from 1,
+    so they are renumbered to keep two different engines from being merged."""
+    out, offset = [], 0
+    for df in frames:
+        out.append(df.assign(unit=df["unit"] + offset))
+        offset += int(df["unit"].max())
+    return pd.concat(out, ignore_index=True)
+
+
 def load_test_rul(subset: str, data_dir: Path = DATA_DIR) -> pd.Series:
     """True RUL at the last recorded cycle of each test engine, indexed by unit."""
     path = _subset_dir(subset, data_dir) / f"RUL_{subset}.txt"

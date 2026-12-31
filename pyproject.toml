@@ -49,6 +49,10 @@ train = [
 # Installed locally by `uv sync`. Docker and CI pick only what they need.
 default-groups = ["dev", "train", "notebooks"]
 
+# Prefect's usage statistics can log a harmless but long "database is locked" error.
+[tool.prefect.server]
+analytics_enabled = false
+
 [tool.ruff]
 line-length = 88
 target-version = "py313"
