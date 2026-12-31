@@ -1,0 +1,2 @@
+# Keep the EDA notebook out of GitHub's language statistics.
+*.ipynb linguist-documentation
